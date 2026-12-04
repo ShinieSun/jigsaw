@@ -70,7 +70,7 @@
 <body>
 
 <header>
-  <h1>🧩 เกมต่อจิ๊กซอว์</h1>
+  <h1 id="appTitle" style="user-select:none">🧩 เกมต่อจิ๊กซอว์</h1>
   <nav>
     <button data-go="setup">เล่นใหม่</button>
     <button data-go="board">🏆 ตารางคะแนน</button>
@@ -837,35 +837,30 @@ document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => {
 $('boardPieces').onchange = loadBoard;
 
 // ----- กล่องตั้งค่าฐานข้อมูล -----
-$('btnDb').onclick = () => {
+function openDbDialog(){
   $('dbUrl').value = DB.url; $('dbToken').value = DB.token; $('dbMsg').textContent = '';
   $('dlgDb').showModal();
-};
-$('btnDbClose').onclick = () => $('dlgDb').close();
-$('btnDbClear').onclick = () => {
-  DB.url = DB.token = '';
-  localStorage.removeItem('turso_url'); localStorage.removeItem('turso_token');
-  updateDbStatus(); refreshSetupForm(); $('dlgDb').close();
-};
-$('btnDbSave').onclick = async () => {
-  DB.url = $('dbUrl').value.trim(); DB.token = $('dbToken').value.trim();
-  $('dbMsg').style.color = 'var(--muted)'; $('dbMsg').textContent = 'กำลังทดสอบการเชื่อมต่อ...';
-  try {
-    await initTables();
-    localStorage.setItem('turso_url', DB.url); localStorage.setItem('turso_token', DB.token);
-    $('dbMsg').style.color = 'var(--ok)'; $('dbMsg').textContent = '✅ เชื่อมต่อสำเร็จและสร้างตารางเรียบร้อย';
-  } catch (e){
-    DB.url = localStorage.getItem('turso_url') || ''; DB.token = localStorage.getItem('turso_token') || '';
-    $('dbMsg').style.color = 'var(--bad)'; $('dbMsg').textContent = '❌ เชื่อมต่อไม่ได้: ' + e.message;
-  }
-  updateDbStatus(); refreshSetupForm();
-};
+}
+$('btnDb').onclick = openDbDialog;
 
-// ----- เริ่มต้นโปรแกรม -----
-$('preview').src = defaultImage();
-updateDbStatus();
-refreshSetupForm();
-if (DB.ready) initTables().catch(e => console.warn('เชื่อม Turso ไม่ได้:', e.message));
-</script>
-</body>
-</html>
+// ทางลัดลับสำหรับเปิดหน้าต่างตั้งค่าฐานข้อมูล (คลิก/แตะหัวข้อ 5 ครั้ง หรือกด Ctrl+Shift+D)
+let titleClicks = 0, titleTimer = null;
+$('appTitle').onclick = () => {
+  titleClicks++;
+  clearTimeout(titleTimer);
+  if (titleClicks >= 5){
+    titleClicks = 0;
+    openDbDialog();
+    return;
+  }
+  titleTimer = setTimeout(() => { titleClicks = 0; }, 1500);
+};
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key?.toLowerCase() === 'd'){
+    e.preventDefault();
+    openDbDialog();
+  }
+});
+
+$('btnDbClose').onclick = () => $('dlgDb').close();
+// ... existing code ... -->
