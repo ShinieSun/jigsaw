@@ -74,7 +74,8 @@
   <nav>
     <button data-go="setup">เล่นใหม่</button>
     <button data-go="board">🏆 ตารางคะแนน</button>
-    <button id="btnDb">⚙️ ฐานข้อมูล <span id="dbStatus" class="dot"></span></button>
+    <!-- ซ่อนปุ่มเชื่อมต่อฐานข้อมูล Turso -->
+    <button id="btnDb" hidden aria-hidden="true">⚙️ ฐานข้อมูล <span id="dbStatus" class="dot"></span></button>
   </nav>
 </header>
 
@@ -135,6 +136,7 @@
     <p>บอกรหัสนี้ให้เพื่อนเพื่อเข้าห้อง</p>
     <div class="code" id="lobbyCode">----</div>
     <p id="lobbyInfo" style="text-align:center"></p>
+    <p class="msg" id="lobbyMsg" style="text-align:center"></p>
     <div class="btns" style="justify-content:center">
       <button class="primary big" id="btnHostStart" hidden>เริ่มแข่ง!</button>
       <button id="btnLeave">ออกจากห้อง</button>
@@ -219,6 +221,16 @@
   </div>
 </dialog>
 
+<!-- ========== กล่องยืนยันการยอมแพ้ ========== -->
+<dialog id="dlgConfirm">
+  <h2>ยืนยันการยอมแพ้</h2>
+  <p id="confirmText">ยอมแพ้รอบนี้ใช่ไหม?</p>
+  <div class="btns">
+    <button class="primary" id="btnConfirmYes">ยืนยัน</button>
+    <button id="btnConfirmNo">ยกเลิก</button>
+  </div>
+</dialog>
+
 <script>
 /* =====================================================================
    ส่วนที่ 1 : ตัวช่วยทั่วไป
@@ -249,6 +261,25 @@ function shuffle(total){
 // สลับหน้าจอ
 function show(name){
   document.querySelectorAll('.screen').forEach(s => s.hidden = (s.id !== 'scr-' + name));
+}
+
+// กล่องยืนยันแบบไม่ใช้ window.confirm
+function askConfirm(text){
+  return new Promise(resolve => {
+    const dlg = $('dlgConfirm');
+    $('confirmText').textContent = text;
+    const cleanup = ans => {
+      $('btnConfirmYes').onclick = null;
+      $('btnConfirmNo').onclick = null;
+      dlg.oncancel = null;
+      if (dlg.open) dlg.close();
+      resolve(ans);
+    };
+    $('btnConfirmYes').onclick = () => cleanup(true);
+    $('btnConfirmNo').onclick = () => cleanup(false);
+    dlg.oncancel = () => cleanup(false);
+    dlg.showModal();
+  });
 }
 
 /* =====================================================================
@@ -297,7 +328,7 @@ async function sql(query, params = []){
   return out;
 }
 
-// สร้างตารางถ้ายังไม่มี (ดูคำอธิบายแต่ละคอลัมน์ใน schema.sql)
+// สร้างตารางถ้ายังไม่มี
 async function initTables(){
   await sql(`CREATE TABLE IF NOT EXISTS results (
       id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -614,6 +645,7 @@ async function hostRoom(name){
   state.room = { code, order, role: 'host', me: name, opp: null };
   $('lobbyCode').textContent = code;
   $('lobbyInfo').textContent = 'รอผู้เล่นคนที่ 2 เข้าห้อง...';
+  $('lobbyMsg').textContent = '';
   $('btnHostStart').hidden = true;
   show('lobby');
   poll(async () => {
@@ -645,6 +677,7 @@ async function joinRoom(name, code){
   state.room = { code, order: JSON.parse(r.order_json), role: 'guest', me: name, opp: r.host_name };
   $('lobbyCode').textContent = code;
   $('lobbyInfo').textContent = `เข้าห้องของ ${r.host_name} แล้ว — รอเจ้าของห้องกดเริ่ม (${r.pieces} ชิ้น)`;
+  $('lobbyMsg').textContent = '';
   $('btnHostStart').hidden = true;
   show('lobby');
   poll(async () => {
@@ -731,7 +764,7 @@ function refreshSetupForm(){
   $('name2Box').hidden = state.mode !== 'turn';
   $('codeBox').hidden = !(online && role === 'guest');
   $('puzzleOpts').hidden = online && role === 'guest';
-  $('setupMsg').textContent = online && !DB.ready ? 'โหมดนี้ต้องเชื่อมต่อ Turso ก่อน (กดปุ่ม ⚙️ ฐานข้อมูล)' : '';
+  $('setupMsg').textContent = online && !DB.ready ? 'โหมดนี้ต้องเชื่อมต่อฐานข้อมูล Turso ก่อน' : '';
 }
 document.querySelectorAll('input[name=mode], input[name=role]').forEach(el => el.onchange = refreshSetupForm);
 
@@ -757,7 +790,7 @@ $('btnStart').onclick = async () => {
       if (!name2) { msg.textContent = 'กรุณากรอกชื่อผู้เล่นคนที่ 2'; return; }
       startTurn([name1, name2]);
     } else {
-      if (!DB.ready) { msg.textContent = 'โหมดนี้ต้องเชื่อมต่อ Turso ก่อน'; return; }
+      if (!DB.ready) { msg.textContent = 'โหมดนี้ต้องเชื่อมต่อฐานข้อมูล Turso ก่อน'; return; }
       const role = document.querySelector('input[name=role]:checked').value;
       $('btnStart').disabled = true;
       if (role === 'host') await hostRoom(name1);
@@ -774,12 +807,16 @@ $('btnStart').onclick = async () => {
   }
 };
 
-$('btnHostStart').onclick = () => hostStart().catch(e => alert(e.message));
+$('btnHostStart').onclick = () => {
+  $('lobbyMsg').textContent = '';
+  hostStart().catch(e => { $('lobbyMsg').textContent = 'เกิดข้อผิดพลาด: ' + e.message; });
+};
 $('btnLeave').onclick = () => { leaveGame(); show('setup'); };
 $('chkHint').onchange = e => state.puzzle?.setHint(e.target.checked);
 
 $('btnGiveUp').onclick = async () => {
-  if (!confirm('ยอมแพ้รอบนี้ใช่ไหม?')) return;
+  const confirmed = await askConfirm('ยอมแพ้รอบนี้ใช่ไหม?');
+  if (!confirmed) return;
   if (state.mode === 'online' && state.room){
     const R = state.room;
     R.myTime = -1;
@@ -832,4 +869,3 @@ if (DB.ready) initTables().catch(e => console.warn('เชื่อม Turso ไ
 </script>
 </body>
 </html>
-
